@@ -57,9 +57,39 @@ if [[ ! -f "$gcard" ]]; then
 	ExperimentNotExisting $gcard
 fi
 
-echo "Running gemc with options:  -BEAM_P=\"e-, 4*GeV, 60*deg, 25*deg\" -SPREAD_P=\"0*GeV, 40*deg, 180*deg\" -USE_GUI=0 -N=1000 -PRINT_EVENT=10 $gcard"
-gemc -BEAM_P="e-, 4*GeV, 60*deg, 25*deg" -SPREAD_P="0*GeV, 40*deg, 180*deg" -USE_GUI=0 -N=1000 -PRINT_EVENT=10 $gcard
-exitCode=$?
+echo "Gcard:"
+cat $gcard
+run_number=$(run_number_for_gcard "$(basename "$gcard")")
+
+gemc_exe=$GEMC/bin/gemc
+echo "GEMC: "$GEMC
+echo "Executable is $gemc_exe :"
+echo
+ls -l $gemc_exe
+echo
+echo "gemc: " $(which gemc)
+
+nevents=500
+gemc_command=(
+	"$gemc_exe" -BEAM_P="e-, 4*GeV, 60*deg, 25*deg" -SPREAD_P="0*GeV, 40*deg, 180*deg"
+	-USE_GUI=0 -N="$nevents" -PRINT_EVENT=10 -RUNNO="$run_number"
+	-G4P_VERBOSITY="${GEMC_GCARD_VERBOSITY:-1}" "$gcard"
+)
+gemc_runner=()
+if [[ "$OSTYPE" == linux* ]]; then
+	# Bound stuck geometry construction and allow time for termination before forcing a kill.
+	gemc_runner=(timeout --kill-after=30s "${GEMC_GCARD_TIMEOUT:-30m}")
+fi
+mkdir -p "$log_dir"
+gcard_log="$log_dir/$(basename "$gcard" .gcard).log"
+echo "Running: ${gemc_runner[*]} ${gemc_command[*]}"
+echo "Gcard log: $gcard_log"
+"${gemc_runner[@]}" "${gemc_command[@]}" 2>&1 | tee "$gcard_log"
+exitCode=${pipestatus[1]}
+
+if [[ $exitCode == 124 || $exitCode == 137 ]]; then
+	echo "GEMC exceeded its runtime limit or was killed; inspect the last construction messages in $gcard_log."
+fi
 
 if [[ $exitCode != 0 ]]; then
 	echo exiting with gemc exitCode: $exitCode
